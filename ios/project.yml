@@ -10,8 +10,12 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "15.0"
     SWIFT_OBJC_BRIDGING_HEADER: "Shared/BridgingHeader.h"
     HEADER_SEARCH_PATHS: "$(SRCROOT)/../rust/include"
-    LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Frameworks"
-    OTHER_LDFLAGS: "-lvpn_core"
+    # No manual OTHER_LDFLAGS/LIBRARY_SEARCH_PATHS here: VPNCore.xcframework
+    # is wired in per-target below via `dependencies: - framework:`, which
+    # makes XcodeGen set up proper xcframework linking (it has a different
+    # internal layout than a flat .a — the static lib for each platform
+    # lives nested inside e.g. ios-arm64/, so `-L/-l` flags pointed at the
+    # xcframework's own folder can't find it).
 
 targets:
   GlassVPN:
