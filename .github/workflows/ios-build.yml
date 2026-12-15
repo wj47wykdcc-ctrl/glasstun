@@ -9,7 +9,7 @@ on:
 jobs:
   rust-core:
     name: Build vpn-core (Rust, iOS targets)
-    runs-on: macos-13
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +47,7 @@ jobs:
   ios-app:
     name: Build & archive GlassVPN
     needs: rust-core
-    runs-on: macos-13
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
