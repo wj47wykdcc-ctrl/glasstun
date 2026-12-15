@@ -1,0 +1,20 @@
+# Rust
+/rust/target/
+**/*.rs.bk
+
+# Xcode / XcodeGen
+ios/*.xcodeproj/
+ios/build/
+ios/DerivedData/
+ios/Frameworks/VPNCore.xcframework/
+*.xcuserstate
+xcuserdata/
+
+# Signing material — never commit these
+*.p12
+*.mobileprovision
+*.cer
+exportOptions.plist
+
+# macOS
+.DS_Store

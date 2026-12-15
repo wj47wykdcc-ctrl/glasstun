@@ -1,0 +1,128 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  rust-core:
+    name: Build vpn-core (Rust, iOS targets)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build for device (arm64)
+        run: cargo build --release --target aarch64-apple-ios --manifest-path rust/vpn-core/Cargo.toml
+
+      - name: Build for simulator (arm64)
+        run: cargo build --release --target aarch64-apple-ios-sim --manifest-path rust/vpn-core/Cargo.toml
+
+      - name: Assemble VPNCore.xcframework
+        run: |
+          rm -rf ios/Frameworks/VPNCore.xcframework
+          mkdir -p ios/Frameworks
+          xcodebuild -create-xcframework \
+            -library rust/target/aarch64-apple-ios/release/libvpn_core.a -headers rust/include \
+            -library rust/target/aarch64-apple-ios-sim/release/libvpn_core.a -headers rust/include \
+            -output ios/Frameworks/VPNCore.xcframework
+
+      - name: Upload xcframework
+        uses: actions/upload-artifact@v4
+        with:
+          name: VPNCore-xcframework
+          path: ios/Frameworks/VPNCore.xcframework
+
+  ios-app:
+    name: Build & archive GlassVPN
+    needs: rust-core
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download xcframework
+        uses: actions/download-artifact@v4
+        with:
+          name: VPNCore-xcframework
+          path: ios/Frameworks/VPNCore.xcframework
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: cd ios && xcodegen generate
+
+      # Always runs: proves everything actually compiles and links, even
+      # with no signing secrets configured. Produces an unsigned archive,
+      # not an installable IPA.
+      - name: Build (unsigned, verification only)
+        run: |
+          xcodebuild -project ios/GlassVPN.xcodeproj -scheme GlassVPN -configuration Release \
+            -sdk iphoneos -archivePath build/GlassVPN.xcarchive \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      # Only runs once you've added your own Apple Developer secrets — see
+      # README.md "Signing, so you can actually install this" — otherwise
+      # it's skipped and you still get the verification build above.
+      - name: Import signing certificate & profile
+        if: ${{ env.HAS_SIGNING == 'true' }}
+        env:
+          HAS_SIGNING: ${{ secrets.APPLE_P12_BASE64 != '' && secrets.APPLE_PROVISIONING_PROFILE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.APPLE_P12_BASE64 }}" | base64 --decode > cert.p12
+          echo "${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}" | base64 --decode > profile.mobileprovision
+          security create-keychain -p actions ci.keychain
+          security default-keychain -s ci.keychain
+          security unlock-keychain -p actions ci.keychain
+          security import cert.p12 -k ci.keychain -P "${{ secrets.APPLE_P12_PASSWORD }}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions ci.keychain
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+
+      - name: Signed archive + export IPA
+        if: ${{ env.HAS_SIGNING == 'true' }}
+        env:
+          HAS_SIGNING: ${{ secrets.APPLE_P12_BASE64 != '' && secrets.APPLE_PROVISIONING_PROFILE_BASE64 != '' }}
+        run: |
+          xcodebuild -project ios/GlassVPN.xcodeproj -scheme GlassVPN -configuration Release \
+            -sdk iphoneos -archivePath build/GlassVPN-signed.xcarchive \
+            -allowProvisioningUpdates \
+            DEVELOPMENT_TEAM="${{ secrets.APPLE_TEAM_ID }}" \
+            archive
+          cat > exportOptions.plist << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>ad-hoc</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/GlassVPN-signed.xcarchive \
+            -exportPath build/ipa -exportOptionsPlist exportOptions.plist
+
+      - name: Upload IPA
+        if: ${{ env.HAS_SIGNING == 'true' }}
+        env:
+          HAS_SIGNING: ${{ secrets.APPLE_P12_BASE64 != '' && secrets.APPLE_PROVISIONING_PROFILE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassVPN-ipa
+          path: build/ipa/*.ipa
+
+      - name: Upload unsigned archive (always)
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassVPN-xcarchive-unsigned
+          path: build/GlassVPN.xcarchive

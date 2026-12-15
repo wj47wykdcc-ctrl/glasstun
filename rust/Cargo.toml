@@ -1,0 +1,12 @@
+[workspace]
+members = ["vpn-core"]
+resolver = "2"
+
+[profile.release]
+# Small, fast, low-RAM — this is what actually matters for memory footprint,
+# far more than "Rust vs Swift": LTO + size opt + no unwinding tables.
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
