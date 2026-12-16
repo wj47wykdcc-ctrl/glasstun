@@ -114,7 +114,11 @@ jobs:
             # about it). 4000 stays safely under that per chunk, times
             # 10 chunks is ~30KB of raw log, which comfortably covers
             # ours.
-            base64 -i build.log | fold -w 4000 > /tmp/b64_chunks.txt
+            # The real error is almost always near the end of the log, and
+            # we only have room for 10 * ~4000 b64 chars (~30KB raw) before
+            # GitHub's annotation caps bite — so take the tail, not the
+            # head, of the log.
+            tail -c 30000 build.log | base64 | fold -w 4000 > /tmp/b64_chunks.txt
             echo "emitting $(wc -l < /tmp/b64_chunks.txt) base64 chunks as annotations"
             i=0
             while IFS= read -r chunk; do
