@@ -103,17 +103,18 @@ jobs:
             status=1
           fi
           if [ $status -ne 0 ]; then
-            echo "build.log is $(wc -c < build.log) bytes / $(wc -l < build.log) newline-delimited lines"
-            # xcodebuild often uses bare \r (not \n) for in-place progress
-            # updates, which would otherwise hide real content from a
-            # newline-based grep/loop — normalize those to real newlines
-            # first, and cap each emitted line's length so one giant line
-            # can't silently blow past any annotation size limit.
-            tr '\r' '\n' < build.log | grep -n . | head -200 | cut -c1-500 > /tmp/annotated.txt
-            echo "about to emit $(wc -l < /tmp/annotated.txt) annotation lines"
-            while IFS= read -r line; do
-              echo "::error::${line}"
-            done < /tmp/annotated.txt
+            echo "build.log is $(wc -c < build.log) bytes"
+            # Byte-exact, no heuristics about line endings or where the
+            # useful part of the log is: base64 the whole file, wrap it
+            # to a safe width, and emit every chunk as its own
+            # annotation. Reassemble + `base64 -d` locally afterwards.
+            base64 -i build.log | fold -w 300 > /tmp/b64_chunks.txt
+            echo "emitting $(wc -l < /tmp/b64_chunks.txt) base64 chunks as annotations"
+            i=0
+            while IFS= read -r chunk; do
+              echo "::error::B64|${i}|${chunk}"
+              i=$((i+1))
+            done < /tmp/b64_chunks.txt
             exit $status
           fi
 
