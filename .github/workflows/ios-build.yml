@@ -91,10 +91,17 @@ jobs:
             build 2>&1 | tee build.log
           status=$?
           if [ $status -ne 0 ]; then
-            echo "----- build.log is $(wc -l < build.log) lines; dumping all of it as annotations -----"
-            grep -n . build.log | head -200 | while IFS= read -r line; do
+            echo "build.log is $(wc -c < build.log) bytes / $(wc -l < build.log) newline-delimited lines"
+            # xcodebuild often uses bare \r (not \n) for in-place progress
+            # updates, which would otherwise hide real content from a
+            # newline-based grep/loop — normalize those to real newlines
+            # first, and cap each emitted line's length so one giant line
+            # can't silently blow past any annotation size limit.
+            tr '\r' '\n' < build.log | grep -n . | head -200 | cut -c1-500 > /tmp/annotated.txt
+            echo "about to emit $(wc -l < /tmp/annotated.txt) annotation lines"
+            while IFS= read -r line; do
               echo "::error::${line}"
-            done
+            done < /tmp/annotated.txt
             exit $status
           fi
 
