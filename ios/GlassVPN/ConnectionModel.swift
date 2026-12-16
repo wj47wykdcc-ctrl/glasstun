@@ -17,16 +17,36 @@ final class ConnectionModel: ObservableObject {
     @Published var selected: ServerConfig
 
     private var manager: NETunnelProviderManager?
+    private var statusObserver: NSObjectProtocol?
+    private var isManagerLoaded = false
 
     init() {
-        selected = SampleServers.all.first!
+        selected = SampleServers.all[0]
+        statusObserver = NotificationCenter.default.addObserver(
+            forName: .NEVPNStatusDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.syncPhase() }
+        }
         Task { await loadManager() }
     }
 
+    deinit {
+        if let statusObserver {
+            NotificationCenter.default.removeObserver(statusObserver)
+        }
+    }
+
     private func loadManager() async {
-        let managers = (try? await NETunnelProviderManager.loadAllFromPreferences()) ?? []
-        manager = managers.first ?? NETunnelProviderManager()
-        syncPhase()
+        do {
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            manager = managers.first ?? NETunnelProviderManager()
+            isManagerLoaded = true
+            syncPhase()
+        } catch {
+            phase = .failed("Unable to load VPN settings: \(error.localizedDescription)")
+        }
     }
 
     private func syncPhase() {
@@ -57,6 +77,11 @@ final class ConnectionModel: ObservableObject {
 
         Task {
             do {
+                // Avoid racing the initial preference load when the user
+                // taps Connect immediately after the screen appears.
+                if !isManagerLoaded {
+                    await loadManager()
+                }
                 let mgr = manager ?? NETunnelProviderManager()
                 let proto = NETunnelProviderProtocol()
                 proto.providerBundleIdentifier = "app.glasstun.PacketTunnel"
@@ -68,7 +93,9 @@ final class ConnectionModel: ObservableObject {
                 try await mgr.loadFromPreferences()
                 manager = mgr
                 try mgr.connection.startVPNTunnel()
-                phase = .connected
+                // The system reports the actual state asynchronously via
+                // NEVPNStatusDidChange; do not mark connected optimistically.
+                syncPhase()
             } catch {
                 phase = .failed(error.localizedDescription)
             }
@@ -78,7 +105,7 @@ final class ConnectionModel: ObservableObject {
     func disconnect() {
         phase = .disconnecting
         manager?.connection.stopVPNTunnel()
-        phase = .disconnected
+        // The final disconnected state arrives through NEVPNStatusDidChange.
     }
 }
 

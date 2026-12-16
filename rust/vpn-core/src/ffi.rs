@@ -39,6 +39,9 @@ pub extern "C" fn vpn_core_set_logger(callback: LogFn) {
 /// error code: -1 already running, -2 bad JSON / config, -3 other I/O.
 #[no_mangle]
 pub extern "C" fn vpn_core_start(config_json: *const c_char) -> c_int {
+    if config_json.is_null() {
+        return -2;
+    }
     let json = match unsafe { CStr::from_ptr(config_json) }.to_str() {
         Ok(s) => s,
         Err(_) => return -2,

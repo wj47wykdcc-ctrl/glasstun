@@ -57,7 +57,9 @@ impl Socks5Server {
     }
 
     pub fn stop(&self) {
-        self.shutdown.notify_waiters();
+        // `notify_one` stores a permit if the accept loop has not reached
+        // `select!` yet. `notify_waiters` can lose this shutdown signal.
+        self.shutdown.notify_one();
     }
 }
 
@@ -70,15 +72,31 @@ async fn handle_client(
     // --- greeting: version + methods, we only ever offer "no auth" ---
     let mut hdr = [0u8; 2];
     client.read_exact(&mut hdr).await?;
+    if hdr[0] != 0x05 || hdr[1] == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "invalid SOCKS5 greeting",
+        ));
+    }
     let nmethods = hdr[1] as usize;
     let mut methods = vec![0u8; nmethods];
     client.read_exact(&mut methods).await?;
+    if !methods.contains(&0x00) {
+        client.write_all(&[0x05, 0xff]).await?;
+        return Ok(());
+    }
     client.write_all(&[0x05, 0x00]).await?; // SOCKS5, no-auth
 
     // --- request: CONNECT only ---
     let mut req = [0u8; 4];
     client.read_exact(&mut req).await?;
-    let (_ver, cmd, _rsv, atyp) = (req[0], req[1], req[2], req[3]);
+    let (version, cmd, reserved, atyp) = (req[0], req[1], req[2], req[3]);
+    if version != 0x05 || reserved != 0x00 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "invalid SOCKS5 request header",
+        ));
+    }
 
     let target = match atyp {
         0x01 => {
