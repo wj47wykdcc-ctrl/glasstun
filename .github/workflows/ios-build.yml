@@ -76,6 +76,7 @@ jobs:
       # below once Apple credentials are present.
       - name: Build (unsigned, verification only — Simulator)
         run: |
+          set -o pipefail
           # ARCHS/VALID_ARCHS=arm64 is deliberate, independent of the
           # runner's own CPU: VPNCore.xcframework's simulator slice was
           # only built from aarch64-apple-ios-sim, so this build must
@@ -87,7 +88,23 @@ jobs:
             -sdk iphonesimulator \
             ARCHS=arm64 VALID_ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee build.log
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "----- surfacing the actual errors as annotations -----"
+            grep -E "error:|Error:|fatal error|clang: error|ld: |xcodebuild: error|BUILD FAILED" build.log | sort -u | head -40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit $status
+          fi
+
+      - name: Upload full build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       # Only runs once you've added your own Apple Developer secrets — see
       # README.md "Signing, so you can actually install this" — otherwise
