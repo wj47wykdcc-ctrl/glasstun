@@ -64,14 +64,30 @@ jobs:
         run: cd ios && xcodegen generate
 
       # Always runs: proves everything actually compiles and links, even
-      # with no signing secrets configured. Produces an unsigned archive,
-      # not an installable IPA.
-      - name: Build (unsigned, verification only)
+      # with no signing secrets configured. Deliberately targets the
+      # Simulator, not a device (`-sdk iphoneos`): the app embeds a Network
+      # Extension, and Apple validates its entitlements against a real
+      # provisioning profile even for an *unsigned* device archive — so
+      # `archive` + `CODE_SIGNING_ALLOWED=NO` for `-sdk iphoneos` fails
+      # (exit 65) with no cert configured, regardless of whether the code
+      # itself is correct. The simulator skips that entitlements check
+      # entirely, which is exactly what a "does this compile and link"
+      # check should rely on — the real, signed device archive happens
+      # below once Apple credentials are present.
+      - name: Build (unsigned, verification only — Simulator)
         run: |
+          # ARCHS/VALID_ARCHS=arm64 is deliberate, independent of the
+          # runner's own CPU: VPNCore.xcframework's simulator slice was
+          # only built from aarch64-apple-ios-sim, so this build must
+          # target arm64-simulator too, or the linker won't find a
+          # matching slice — regardless of whether the *runner itself*
+          # is Intel or Apple Silicon. Compiling for arm64 doesn't
+          # require running it, so this is safe on an Intel runner.
           xcodebuild -project ios/GlassVPN.xcodeproj -scheme GlassVPN -configuration Release \
-            -sdk iphoneos -archivePath build/GlassVPN.xcarchive \
+            -sdk iphonesimulator \
+            ARCHS=arm64 VALID_ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            archive
+            build
 
       # Only runs once you've added your own Apple Developer secrets — see
       # README.md "Signing, so you can actually install this" — otherwise
@@ -120,9 +136,3 @@ jobs:
         with:
           name: GlassVPN-ipa
           path: build/ipa/*.ipa
-
-      - name: Upload unsigned archive (always)
-        uses: actions/upload-artifact@v4
-        with:
-          name: GlassVPN-xcarchive-unsigned
-          path: build/GlassVPN.xcarchive
