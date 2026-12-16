@@ -84,12 +84,24 @@ jobs:
           # matching slice — regardless of whether the *runner itself*
           # is Intel or Apple Silicon. Compiling for arm64 doesn't
           # require running it, so this is safe on an Intel runner.
-          xcodebuild -project ios/GlassVPN.xcodeproj -scheme GlassVPN -configuration Release \
-            -sdk iphonesimulator \
-            ARCHS=arm64 VALID_ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-            build 2>&1 | tee build.log
-          status=$?
+          # IMPORTANT: GitHub Actions runs `run:` steps as `bash -eo
+          # pipefail` by default — `-e` is already on. A bare
+          # `cmd | tee file; status=$?` therefore never reaches the
+          # `status=$?` line at all: as soon as the piped command fails,
+          # `-e` kills the whole script right there. Putting the pipeline
+          # directly as an `if` condition is one of the few contexts `-e`
+          # doesn't apply to, so this is the only reliable way to both
+          # keep going *and* capture the real exit code.
+          if xcodebuild -project ios/GlassVPN.xcodeproj -scheme GlassVPN -configuration Release \
+               -sdk iphonesimulator \
+               ARCHS=arm64 VALID_ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+               CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+               build 2>&1 | tee build.log
+          then
+            status=0
+          else
+            status=1
+          fi
           if [ $status -ne 0 ]; then
             echo "build.log is $(wc -c < build.log) bytes / $(wc -l < build.log) newline-delimited lines"
             # xcodebuild often uses bare \r (not \n) for in-place progress
