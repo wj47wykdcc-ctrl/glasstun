@@ -108,10 +108,13 @@ jobs:
             # useful part of the log is: base64 the whole file, wrap it
             # to a safe width, and emit every chunk as its own
             # annotation. Reassemble + `base64 -d` locally afterwards.
-            # GitHub caps annotations at 10 per job — fold wide enough that
-            # our (small) log fits in 1-2 chunks instead of ~17, or the
-            # tail gets silently dropped past #10.
-            base64 -i build.log | fold -w 20000 > /tmp/b64_chunks.txt
+            # GitHub caps annotations at 10 per job AND silently truncates
+            # each annotation message at ~4096 bytes (no error — it just
+            # cuts there, which breaks base64 padding if you don't know
+            # about it). 4000 stays safely under that per chunk, times
+            # 10 chunks is ~30KB of raw log, which comfortably covers
+            # ours.
+            base64 -i build.log | fold -w 4000 > /tmp/b64_chunks.txt
             echo "emitting $(wc -l < /tmp/b64_chunks.txt) base64 chunks as annotations"
             i=0
             while IFS= read -r chunk; do
