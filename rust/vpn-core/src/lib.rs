@@ -2,16 +2,16 @@ pub mod config;
 pub mod crypto;
 mod ffi;
 pub mod protocols;
-pub mod socks5;
+pub mod http_proxy;
 
 use config::StartConfig;
 use parking_lot::Mutex;
-use socks5::Socks5Server;
+use http_proxy::HttpProxyServer;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-static STATE: Mutex<Option<Socks5Server>> = Mutex::new(None);
+static STATE: Mutex<Option<HttpProxyServer>> = Mutex::new(None);
 
 fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
@@ -47,7 +47,7 @@ pub fn start(config_json: &str) -> Result<u16, CoreError> {
     let cfg: StartConfig = serde_json::from_str(config_json)?;
     let outbound = config::build_outbound(&cfg.outbound)?;
 
-    let server = runtime().block_on(Socks5Server::start(cfg.local_port, outbound))?;
+    let server = runtime().block_on(HttpProxyServer::start(cfg.local_port, outbound))?;
     let port = server.local_addr.port();
     *guard = Some(server);
     Ok(port)

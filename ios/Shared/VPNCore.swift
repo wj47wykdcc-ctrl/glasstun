@@ -44,7 +44,7 @@ enum VPNCore {
         _ = vpn_core_stop()
     }
 
-    struct Stats: Decodable {
+    struct Stats: Codable {
         let running: Bool
         let localPort: UInt16?
         let bytesUp: UInt64?

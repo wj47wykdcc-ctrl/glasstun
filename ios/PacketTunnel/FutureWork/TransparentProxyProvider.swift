@@ -20,7 +20,11 @@ final class TransparentProxyProvider: NETransparentProxyProvider {
             let port = try VPNCore.start(configJSON: configJSON)
             let settings = NETransparentProxyNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
             let proxy = NEProxySettings()
-            proxy.socksSettings = NEProxyServer(address: "127.0.0.1", port: Int(port))
+            // No SOCKS option in NEProxySettings — see PacketTunnelProvider.swift.
+            proxy.httpServer = NEProxyServer(address: "127.0.0.1", port: Int(port))
+            proxy.httpsServer = NEProxyServer(address: "127.0.0.1", port: Int(port))
+            proxy.httpEnabled = true
+            proxy.httpsEnabled = true
             proxy.matchDomains = [] // empty = match everything
             settings.proxySettings = proxy
             // IPv4/IPv6 "included routes" default to matching all app

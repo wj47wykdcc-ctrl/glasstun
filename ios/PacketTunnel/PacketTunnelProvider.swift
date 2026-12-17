@@ -20,7 +20,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let port = try VPNCore.start(configJSON: configJSON)
             let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
             let proxy = NEProxySettings()
-            proxy.socksSettings = NEProxyServer(address: "127.0.0.1", port: Int(port))
+            // Apple's NEProxySettings has no SOCKS option — httpServer /
+            // httpsServer (which vpn-core's local proxy now speaks, via
+            // HTTP CONNECT for HTTPS and a plain forward proxy for HTTP)
+            // is the only system-proxy API actually available here.
+            proxy.httpServer = NEProxyServer(address: "127.0.0.1", port: Int(port))
+            proxy.httpsServer = NEProxyServer(address: "127.0.0.1", port: Int(port))
+            proxy.httpEnabled = true
+            proxy.httpsEnabled = true
             proxy.matchDomains = []
             settings.proxySettings = proxy
             // Minimal IPv4 settings are required even though we're not
