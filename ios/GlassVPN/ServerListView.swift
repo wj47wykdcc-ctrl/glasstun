@@ -21,7 +21,7 @@ struct ServerListView: View {
                 Text(server.displayName).font(.body.weight(.medium))
                 Text(server.protocolName + (server.isImplemented ? "" : " · not wired up yet"))
                     .font(.caption)
-                    .foregroundStyle(server.isImplemented ? .secondary : .orange)
+                    .foregroundStyle(server.isImplemented ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
             }
             Spacer()
             if server == selected {
