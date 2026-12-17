@@ -136,6 +136,65 @@ jobs:
           path: build.log
           if-no-files-found: ignore
 
+      # Unsigned device archive — for installing via a third-party
+      # resigning tool (Sideloadly, zsign, your own `codesign`, etc.) with
+      # your own certificate, no Apple secrets needed here at all. Only
+      # gated on the Simulator build above having actually succeeded.
+      - name: Build (unsigned) for device
+        run: |
+          if xcodebuild -project ios/GlassVPN.xcodeproj -scheme GlassVPN -configuration Release \
+               -sdk iphoneos -archivePath build/GlassVPN-unsigned.xcarchive \
+               CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+               archive 2>&1 | tee build_device.log
+          then
+            status=0
+          else
+            status=1
+          fi
+          if [ $status -ne 0 ]; then
+            echo "build_device.log is $(wc -c < build_device.log) bytes"
+            tail -c 30000 build_device.log | base64 | fold -w 4000 > /tmp/b64_chunks_device.txt
+            i=0
+            while IFS= read -r chunk; do
+              echo "::error::B64D|${i}|${chunk}"
+              i=$((i+1))
+            done < /tmp/b64_chunks_device.txt
+            exit $status
+          fi
+
+      - name: Upload full device build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-device-log
+          path: build_device.log
+          if-no-files-found: ignore
+
+      # An .xcarchive isn't an .ipa — it's the .app plus dSYMs/metadata.
+      # A real IPA is just that .app zipped inside a top-level `Payload/`
+      # folder; no signing or export options are needed to produce one,
+      # only to *export* a signed one via Apple's own exportArchive step.
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/GlassVPN-unsigned.xcarchive/Products/Applications/GlassVPN.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Expected app bundle not found at $APP_PATH"
+            find build/GlassVPN-unsigned.xcarchive -maxdepth 4
+            exit 1
+          fi
+          mkdir -p build/unsigned_ipa/Payload
+          cp -R "$APP_PATH" build/unsigned_ipa/Payload/
+          cd build/unsigned_ipa
+          zip -qr ../GlassVPN-unsigned.ipa Payload
+          cd -
+          ls -la build/GlassVPN-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassVPN-unsigned-ipa
+          path: build/GlassVPN-unsigned.ipa
+
       # Only runs once you've added your own Apple Developer secrets — see
       # README.md "Signing, so you can actually install this" — otherwise
       # it's skipped and you still get the verification build above.
