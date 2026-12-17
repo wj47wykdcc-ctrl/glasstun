@@ -17,7 +17,16 @@ Swift" — it comes from running a user-space TCP/IP stack inside the
 Network Extension to turn raw IP packets into sockets (classic
 "tun2socks"). This project skips that entirely:
 
-- `vpn-core` runs a tiny local SOCKS5 server on `127.0.0.1`.
+- `vpn-core` runs a tiny local HTTP proxy on `127.0.0.1` (HTTP CONNECT
+  for HTTPS, plain forwarding for HTTP — see `src/http_proxy.rs`).
+  Earlier drafts of this used SOCKS5, which is the more natural fit, but
+  `NEProxySettings` has no public SOCKS option on iOS — only
+  `httpServer`/`httpsServer` — so HTTP CONNECT is what's actually
+  available. Trade-off worth knowing: this only captures HTTP-proxy-aware
+  traffic (URLSession, WebKit, most app networking) — raw sockets and some
+  UDP can bypass it. A `NEPacketTunnelProvider` that reads/writes packets
+  itself would capture everything, at the cost of the user-space TCP/IP
+  stack (and RAM) this project deliberately avoids.
 - The Network Extension just tells iOS "send matching app traffic to this
   local proxy" via `NEProxySettings` — no packet parsing, no per-packet
   copies, no embedded TCP/IP stack.
@@ -55,7 +64,7 @@ VLESS+Reality or Hysteria2. Two honest paths to full parity:
    for UI. Gets you full protocol parity fastest, at the cost of
    shipping a Go binary alongside the Rust one.
 
-Adding a protocol never touches the SOCKS5 front-end or the tunnel
+Adding a protocol never touches the HTTP-proxy front-end or the tunnel
 plumbing — it only means filling in one file under `src/protocols/` and
 making `config::build_outbound` construct it.
 
